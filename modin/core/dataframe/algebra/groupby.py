@@ -189,15 +189,21 @@ class GroupByReduce(TreeReduce):
             # Other is a broadcasted partition that represents 'by' data to group on.
             # If 'drop' then the 'by' data came from the 'self' frame, thus
             # inserting missed columns to the partition to group on them.
-            if drop or isinstance(
-                other := other.squeeze(axis=axis ^ 1), pandas.DataFrame
-            ):
+            # Otherwise pass external 'by' columns as Series so pandas does not
+            # drop same-named columns from 'df'.
+            if drop:
                 df = pandas.concat(
                     [df] + [other[[o for o in other if o not in df]]],
                     axis=1,
                 )
-                other = list(other.columns)
-            by_part = other
+                by_part = list(other.columns)
+            elif isinstance(squeezed := other.squeeze(axis=axis ^ 1), pandas.DataFrame):
+                by_part = [
+                    other.iloc[:, i] if axis == 0 else other.iloc[i, :]
+                    for i in range(other.shape[axis ^ 1])
+                ]
+            else:
+                by_part = squeezed
         else:
             by_part = by
 

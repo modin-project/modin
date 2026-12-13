@@ -3672,3 +3672,56 @@ def test_first_last_skipna(how, skipna):
     pd_res = getattr(pd_df.groupby("a"), how)(skipna=skipna)
     md_res = getattr(md_df.groupby("a"), how)(skipna=skipna)
     df_equals(md_res, pd_res)
+
+
+@pytest.mark.parametrize(
+    "agg_method",
+    ["max", "min", "sum", "mean", "count", "prod", "idxmax", "skew"],
+)
+@pytest.mark.parametrize("selected_col", ["c0", "c1"])
+def test_groupby_multi_by_overlap_series_selection(agg_method, selected_col):
+    # Issue #7693: selecting a single column that is also part of a multi-column `by`
+    # must not drop the selected column in GroupByReduce or default-to-pandas groupby.
+    md_df, pd_df = create_test_dfs(
+        {
+            "c0": [0, 0, 2, 2],
+            "c1": [1, 1, 3, 4],
+            "c2": [10, 20, 30, 40],
+        }
+    )
+    eval_general(
+        md_df,
+        pd_df,
+        lambda df: getattr(df.groupby(["c0", "c1"])[selected_col], agg_method)(),
+    )
+
+    # Single-row exact repro from #7693
+    md_single, pd_single = create_test_dfs({"c0": [0], "c1": [1]})
+    eval_general(
+        md_single,
+        pd_single,
+        lambda df: getattr(
+            df.assign().groupby(["c0", "c1"])[selected_col], agg_method
+        )(),
+    )
+
+
+@pytest.mark.parametrize("as_index", [True, False])
+def test_groupby_external_multi_by_preserves_same_named_columns(as_index):
+    md_df, pd_df = create_test_dfs(
+        {"c0": [0, 0, 2, 2], "c1": [1, 1, 3, 4], "c2": [10, 20, 30, 40]}
+    )
+    eval_general(
+        md_df,
+        pd_df,
+        lambda df: df.groupby(
+            [df["c0"].copy(), df["c1"].copy()], as_index=as_index
+        ).max(),
+    )
+    eval_general(
+        md_df,
+        pd_df,
+        lambda df: df.groupby(
+            [df["c0"].copy(), df["c1"].copy()], as_index=as_index
+        ).idxmax(),
+    )
