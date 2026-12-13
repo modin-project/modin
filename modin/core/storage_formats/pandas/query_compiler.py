@@ -39,6 +39,7 @@ from pandas.core.dtypes.common import (
     is_datetime64_any_dtype,
     is_list_like,
     is_numeric_dtype,
+    is_object_dtype,
 )
 from pandas.core.groupby.base import transformation_kernels
 from pandas.core.indexes.api import ensure_index_from_sequences
@@ -2785,22 +2786,29 @@ class PandasQueryCompiler(BaseQueryCompiler):
                     }
                     return df.fillna(value=func_dict, **kwargs)
 
-                if self.frame_has_materialized_dtypes:
+                if (
+                    self.frame_has_materialized_dtypes
+                    and kwargs.get("downcast") is None
+                ):
                     dtypes = self.dtypes
                     value_dtypes = pandas.DataFrame(
                         {k: [v] for (k, v) in value.items()}
                     ).dtypes
                     if all(
-                        find_common_type([dtypes[col], dtype]) == dtypes[col]
+                        not is_object_dtype(dtypes[col])
+                        and find_common_type([dtypes[col], dtype]) == dtypes[col]
                         for (col, dtype) in value_dtypes.items()
                         if col in dtypes
                     ):
                         new_dtypes = dtypes
 
         else:
-            if self.frame_has_materialized_dtypes:
+            if self.frame_has_materialized_dtypes and kwargs.get("downcast") is None:
                 dtype = pandas.Series(value).dtype
-                if all(find_common_type([t, dtype]) == t for t in self.dtypes):
+                if all(
+                    not is_object_dtype(t) and find_common_type([t, dtype]) == t
+                    for t in self.dtypes
+                ):
                     new_dtypes = self.dtypes
 
             def fillna(df):

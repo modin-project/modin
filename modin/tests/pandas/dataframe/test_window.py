@@ -225,12 +225,43 @@ def test_fillna_downcast():
     result = df.fillna(0, downcast="infer")
     modin_df = pd.DataFrame(frame_data).fillna(0, downcast="infer")
     df_equals(modin_df, result)
+    df_equals(modin_df.dtypes, result.dtypes)
 
     # infer int64 from float64 when fillna value is a dict
     df = pandas.DataFrame(frame_data)
     result = df.fillna({"a": 0}, downcast="infer")
     modin_df = pd.DataFrame(frame_data).fillna({"a": 0}, downcast="infer")
     df_equals(modin_df, result)
+    df_equals(modin_df.dtypes, result.dtypes)
+
+
+def test_fillna_object_downcast_dtypes():
+    # Issue #7692: fillna on object columns can downcast dtypes (e.g., object -> bool),
+    # which must be reflected in cached metadata (e.g., for boolean indexing with .loc).
+    frame_data = {"c0": [1, np.nan], "c1": [np.nan, True]}
+    pdf = pandas.DataFrame(frame_data)
+    mdf = pd.DataFrame(frame_data)
+
+    # Series fillna + .loc boolean indexing
+    df_equals(mdf["c1"].fillna(False), pdf["c1"].fillna(False))
+    assert mdf["c1"].fillna(False).dtype == pdf["c1"].fillna(False).dtype
+    df_equals(
+        mdf.loc[lambda df: df["c1"].fillna(False)],
+        pdf.loc[lambda df: df["c1"].fillna(False)],
+    )
+
+    # Dict fillna on DataFrame with object column
+    mdf_dict = mdf.fillna({"c1": False})
+    pdf_dict = pdf.fillna({"c1": False})
+    df_equals(mdf_dict, pdf_dict)
+    df_equals(mdf_dict.dtypes, pdf_dict.dtypes)
+
+    # Scalar fillna on object column downcasting to int/float
+    for data, fill_val in [([np.nan, 1], 0), ([np.nan, 1.5], 0.0)]:
+        ps = pandas.Series(data, dtype=object)
+        ms = pd.Series(data, dtype=object)
+        assert ms.fillna(fill_val).dtype == ps.fillna(fill_val).dtype
+        df_equals(ms.fillna(fill_val), ps.fillna(fill_val))
 
 
 def test_fillna_4660():
