@@ -2652,9 +2652,36 @@ def test_mod(data):
 
 
 @pytest.mark.parametrize("data", test_data_values, ids=test_data_keys)
-def test_mode(data):
+@pytest.mark.parametrize("dropna", [True, False])
+def test_mode(data, dropna):
     modin_series, pandas_series = create_test_series(data)
-    df_equals(modin_series.mode(), pandas_series.mode())
+    df_equals(modin_series.mode(dropna=dropna), pandas_series.mode(dropna=dropna))
+
+
+@pytest.mark.parametrize(
+    "data,dtype",
+    [
+        ([1, 1, 2, None, None], None),
+        ([None, None, 1], None),
+        ([np.nan, np.nan, np.nan], None),
+        (["a", "a", None, None, "b"], object),
+        ([1, 1, pandas.NA, pandas.NA, 2], "Int64"),
+        (
+            [
+                pandas.Timestamp("2020-01-01"),
+                pandas.Timestamp("2020-01-01"),
+                pandas.NaT,
+                pandas.NaT,
+            ],
+            None,
+        ),
+    ],
+)
+@pytest.mark.parametrize("dropna", [True, False])
+def test_mode_na_values(data, dtype, dropna):
+    pandas_series = pandas.Series(data, dtype=dtype)
+    modin_series = pd.Series(data, dtype=dtype)
+    df_equals(modin_series.mode(dropna=dropna), pandas_series.mode(dropna=dropna))
 
 
 @pytest.mark.parametrize("data", test_data_values, ids=test_data_keys)

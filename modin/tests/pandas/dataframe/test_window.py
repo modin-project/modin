@@ -525,18 +525,58 @@ def test_median_skew_std_var_sem_1953(method):
 @pytest.mark.parametrize("data", test_data_values, ids=test_data_keys)
 @pytest.mark.parametrize("axis", axis_values, ids=axis_keys)
 @pytest.mark.parametrize("numeric_only", [False, True])
-def test_mode(data, axis, numeric_only):
+@pytest.mark.parametrize("dropna", [True, False])
+def test_mode(data, axis, numeric_only, dropna):
     modin_df = pd.DataFrame(data)
     pandas_df = pandas.DataFrame(data)
 
     try:
-        pandas_result = pandas_df.mode(axis=axis, numeric_only=numeric_only)
+        pandas_result = pandas_df.mode(
+            axis=axis, numeric_only=numeric_only, dropna=dropna
+        )
     except Exception:
         with pytest.raises(TypeError):
-            modin_df.mode(axis=axis, numeric_only=numeric_only)
+            modin_df.mode(axis=axis, numeric_only=numeric_only, dropna=dropna)
     else:
-        modin_result = modin_df.mode(axis=axis, numeric_only=numeric_only)
+        modin_result = modin_df.mode(
+            axis=axis, numeric_only=numeric_only, dropna=dropna
+        )
         df_equals(modin_result, pandas_result)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {
+            "a": [1, 1, np.nan, np.nan],
+            "b": [np.nan, np.nan, 2, 3],
+            "c": [5, 5, 5, 6],
+            "d": [np.nan, np.nan, np.nan, np.nan],
+        },
+        {
+            "a": [np.nan, np.nan],
+            "b": [np.nan, np.nan],
+        },
+        {
+            "a": [np.nan, np.nan],
+            "b": [1.0, np.nan],
+        },
+        {
+            "a": [1, 1, np.nan, np.nan],
+            "b": ["x", "x", None, None],
+        },
+    ],
+)
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("numeric_only", [False, True])
+@pytest.mark.parametrize("dropna", [True, False])
+def test_mode_na_values(data, axis, numeric_only, dropna):
+    modin_df = pd.DataFrame(data)
+    pandas_df = pandas.DataFrame(data)
+    df_equals(
+        modin_df.mode(axis=axis, numeric_only=numeric_only, dropna=dropna),
+        pandas_df.mode(axis=axis, numeric_only=numeric_only, dropna=dropna),
+    )
 
 
 def test_nlargest():
