@@ -242,8 +242,13 @@ class GroupBy:
             ):
                 by = [by.name]
             if isinstance(by, pandas.DataFrame):
-                df = pandas.concat([df] + [by[[o for o in by if o not in df]]], axis=1)
-                by = list(by.columns)
+                if drop:
+                    df = pandas.concat(
+                        [df] + [by[[o for o in by if o not in df]]], axis=1
+                    )
+                    by = list(by.columns)
+                else:
+                    by = [by.iloc[:, i] for i in range(by.shape[1])]
 
             groupby_kwargs = groupby_kwargs.copy()
             as_index = groupby_kwargs.pop("as_index", True)
@@ -267,6 +272,10 @@ class GroupBy:
                     #    This is a hacky legacy from the ``groupby_size`` implementation:
                     #    https://github.com/modin-project/modin/issues/3739
                     internal_by = (by.name,) if drop or method == "size" else tuple()
+                elif not drop and isinstance(by, list):
+                    internal_by = (
+                        tuple(s.name for s in by) if method == "size" else tuple()
+                    )
                 else:
                     internal_by = by
 
