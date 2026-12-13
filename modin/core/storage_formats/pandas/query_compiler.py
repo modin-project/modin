@@ -59,6 +59,7 @@ from modin.core.dataframe.algebra.default2pandas.groupby import (
     GroupByDefault,
     SeriesGroupByDefault,
 )
+from modin.core.dataframe.base.dataframe.utils import Axis
 from modin.core.dataframe.base.interchange.dataframe_protocol.dataframe import (
     ProtocolDataframe,
 )
@@ -2682,30 +2683,77 @@ class PandasQueryCompiler(BaseQueryCompiler):
 
     def mode(self, **kwargs):
         axis = kwargs.get("axis", 0)
+        numeric_only = kwargs.get("numeric_only", False)
 
         def mode_builder(df):  # pragma: no cover
             """Compute modes for a single partition."""
             result = pandas.DataFrame(df.mode(**kwargs))
-            # We return a dataframe with the same shape as the input to ensure
-            # that all the partitions will be the same shape
-            if axis == 0 and len(df) != len(result):
-                # Pad rows
-                result = result.reindex(index=pandas.RangeIndex(len(df.index)))
-            elif axis == 1 and len(df.columns) != len(result.columns):
-                # Pad columns
-                result = result.reindex(columns=pandas.RangeIndex(len(df.columns)))
-            return pandas.DataFrame(result)
+            # For axis=1, pandas returns an empty (0, 0) frame when all rows in
+            # a partition have no mode (e.g., all-NaN with dropna=True). Keep
+            # the partition's row index so it can be padded if another row
+            # partition produces modes.
+            if axis == 1 and len(result.columns) == 0 and len(df) > 0:
+                return pandas.DataFrame(index=df.index, columns=pandas.RangeIndex(0))
+            return result
 
-        if axis == 0:
-            new_index = pandas.RangeIndex(len(self.index))
-            new_columns = self.columns
-        else:
-            new_index = self.index
-            new_columns = pandas.RangeIndex(len(self.columns))
-        new_modin_frame = self._modin_frame.apply_full_axis(
-            axis, mode_builder, new_index=new_index, new_columns=new_columns
+        raw_frame = self._modin_frame.apply_full_axis(
+            axis,
+            mode_builder,
+            keep_partitioning=False,
+            num_splits=1,
+            sync_labels=False,
         )
-        return self.__constructor__(new_modin_frame).dropna(axis=axis, how="all")
+        raw_partitions = raw_frame._partitions
+        if raw_partitions.size == 0:
+            max_modes = 0
+            row_lengths = None
+            column_widths = None
+            if axis == 0:
+                new_index = pandas.RangeIndex(0)
+                new_columns = None if numeric_only else self.columns
+            else:
+                return self.from_pandas(
+                    pandas.DataFrame(), data_cls=type(self._modin_frame)
+                )
+        elif axis == 0:
+            max_modes = max(raw_frame._get_lengths(raw_partitions[0], Axis.ROW_WISE))
+            new_index = pandas.RangeIndex(max_modes)
+            new_columns = None if numeric_only else self.columns
+            row_lengths = [max_modes]
+            column_widths = (
+                None if numeric_only else self._modin_frame._column_widths_cache
+            )
+        else:
+            max_modes = max(raw_frame._get_lengths(raw_partitions[:, 0], Axis.COL_WISE))
+            if max_modes == 0:
+                return self.from_pandas(
+                    pandas.DataFrame(), data_cls=type(self._modin_frame)
+                )
+            new_index = self.index
+            new_columns = pandas.RangeIndex(max_modes)
+            row_lengths = self._modin_frame._row_lengths_cache
+            column_widths = [max_modes]
+
+        def pad_modes(df):  # pragma: no cover
+            """Pad partition along the mode axis to `max_modes`."""
+            if axis == 0 and len(df) != max_modes:
+                return df.reindex(index=pandas.RangeIndex(max_modes))
+            elif axis == 1 and len(df.columns) != max_modes:
+                return df.reindex(columns=pandas.RangeIndex(max_modes))
+            return df
+
+        padded_partitions = raw_frame._partition_mgr_cls.map_partitions(
+            raw_partitions, pad_modes
+        )
+        new_modin_frame = self._modin_frame.__constructor__(
+            padded_partitions,
+            index=new_index,
+            columns=new_columns,
+            row_lengths=row_lengths,
+            column_widths=column_widths,
+            pandas_backend=self._modin_frame._pandas_backend,
+        )
+        return self.__constructor__(new_modin_frame)
 
     def fillna(self, **kwargs):
         squeeze_self = kwargs.pop("squeeze_self", False)
