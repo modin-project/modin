@@ -240,6 +240,32 @@ def test_concat_with_empty_frame():
     )
 
 
+@pytest.mark.parametrize(
+    "frames",
+    [
+        [{"a": []}, {"a": [1]}],
+        [{"a": [1]}, {"a": []}],
+        [{"a": [], "b": []}, {"a": [1], "b": ["x"]}],
+        [{"a": []}, {"a": [True]}],
+        [{"a": []}, {"a": [1], "b": [2]}],
+    ],
+)
+def test_concat_empty_frame_promotes_dtypes(frames):
+    # Regression test for https://github.com/modin-project/modin/issues/7712:
+    # concatenating an empty frame with a non-empty one must promote the
+    # materialized data to the merged dtypes, as pandas does, instead of
+    # leaving it with the non-empty frame's dtypes while `.dtypes` reports
+    # the promoted ones.
+    modin_result = pd.concat([pd.DataFrame(frame) for frame in frames])
+    pandas_result = pandas.concat([pandas.DataFrame(frame) for frame in frames])
+    assert list(modin_result.dtypes) == list(pandas_result.dtypes)
+    # `df_equals` only compares the (already correct) `.dtypes` cache and
+    # then the values with `check_dtype=False`, so also check the dtypes of
+    # the materialized data itself.
+    assert list(modin_result._to_pandas().dtypes) == list(pandas_result.dtypes)
+    df_equals(modin_result, pandas_result)
+
+
 @pytest.mark.parametrize("axis", [0, 1])
 @pytest.mark.parametrize("names", [False, True])
 def test_concat_multiindex(axis, names):
