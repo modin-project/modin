@@ -4074,6 +4074,64 @@ class PandasDataframe(
                     else:
                         new_widths = None
 
+        if (
+            axis == Axis.ROW_WISE
+            and new_partitions.size > 0
+            and new_dtypes is not None
+            and any(frame._partitions.size == 0 for frame in (self, *others))
+            and not (new_columns is not None and new_columns.has_duplicates)
+        ):
+            # Partitions of a completely empty frame are dropped by
+            # `PandasPartitionManager.concat`, so the surviving partitions
+            # never go through the pandas concat that would upcast them to
+            # the merged dtypes (e.g. an empty float64 frame concatenated
+            # with an int64 frame must give float64 data, as in pandas).
+            # The dtypes cache already holds the merged dtypes, so cast the
+            # surviving partitions to match it; otherwise the materialized
+            # data disagrees with `.dtypes`.
+            merged = new_dtypes._value
+            if isinstance(merged, pandas.Series):
+                cast_dtypes = dict(merged)
+            else:
+                # `DtypesDescriptor`: only the columns whose merged dtype
+                # is already known can be cast without materializing.
+                cast_dtypes = dict(getattr(merged, "_known_dtypes", {}))
+            # A lazy categorical proxy cannot be used for casting; the
+            # concrete categories are only known after materialization.
+            cast_dtypes = {
+                column: dtype
+                for column, dtype in cast_dtypes.items()
+                if not isinstance(dtype, LazyProxyCategoricalDtype)
+            }
+            if cast_dtypes:
+
+                def _cast_to_merged_dtypes(df):
+                    return df.astype(
+                        {
+                            column: dtype
+                            for column, dtype in cast_dtypes.items()
+                            if column in df
+                        }
+                    )
+
+                if any(
+                    isinstance(dtype, pandas.CategoricalDtype)
+                    for dtype in cast_dtypes.values()
+                ):
+                    # Casting to "category" partition-wise would encode a
+                    # different category table per partition, so cast over
+                    # the full axis, as `astype` does.
+                    new_partitions = self._partition_mgr_cls.map_axis_partitions(
+                        0,
+                        new_partitions,
+                        _cast_to_merged_dtypes,
+                        keep_partitioning=True,
+                    )
+                else:
+                    new_partitions = self._partition_mgr_cls.lazy_map_partitions(
+                        new_partitions, _cast_to_merged_dtypes
+                    )
+
         return self.__constructor__(
             new_partitions,
             new_index,
