@@ -755,6 +755,19 @@ def test_add(data):
     inter_df_math_helper(modin_series, pandas_series, "add")
 
 
+@pytest.mark.parametrize("tz", [None, "UTC"])
+@pytest.mark.parametrize(
+    "offset", [pandas.DateOffset(months=1), pandas.DateOffset(years=1)]
+)
+def test_add_dateoffset_preserves_datetime_dtype(tz, offset):
+    values = pandas.to_datetime(["2020-01-31", None]).tz_localize(tz)
+    modin_series, pandas_series = create_test_series(values)
+    result = modin_series + offset
+    expected = pandas_series + offset
+    assert result.dtype == expected.dtype
+    df_equals(result, expected)
+
+
 def test_add_does_not_change_original_series_name():
     # See https://github.com/modin-project/modin/issues/5232
     s1 = pd.Series(1, name=1)

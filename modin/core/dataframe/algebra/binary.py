@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional, Union
 
 import numpy as np
 import pandas
-from pandas.api.types import is_bool_dtype, is_scalar
+from pandas.api.types import is_bool_dtype, is_datetime64_any_dtype, is_scalar
 
 from modin.error_message import ErrorMessage
 
@@ -34,12 +34,19 @@ if TYPE_CHECKING:
 
 def maybe_compute_dtypes_common_cast(
     first: PandasQueryCompiler,
-    second: Union[PandasQueryCompiler, dict, list, tuple, np.ndarray, str, DtypeObj],
+    second: Union[
+        PandasQueryCompiler,
+        dict,
+        list,
+        tuple,
+        np.ndarray,
+        str,
+        DtypeObj,
+        pandas.DateOffset,
+    ],
     trigger_computations: bool = False,
     axis: int = 0,
-    func: Optional[
-        Callable[[pandas.DataFrame, pandas.DataFrame], pandas.DataFrame]
-    ] = None,
+    func: Optional[Callable[[pandas.DataFrame, Any], pandas.DataFrame]] = None,
 ) -> Optional[pandas.Series]:
     """
     Precompute data types for binary operations by finding common type between operands.
@@ -48,7 +55,7 @@ def maybe_compute_dtypes_common_cast(
     ----------
     first : PandasQueryCompiler
         First operand for which the binary operation would be performed later.
-    second : PandasQueryCompiler, dict, list, tuple, np.ndarray, str or DtypeObj
+    second : PandasQueryCompiler, dict, list, tuple, np.ndarray, str, DtypeObj or pandas.DateOffset
         Second operand for which the binary operation would be performed later.
     trigger_computations : bool, default: False
         Whether to trigger computation of the lazy metadata for `first` and `second`.
@@ -56,7 +63,7 @@ def maybe_compute_dtypes_common_cast(
         have materialized dtypes.
     axis : int, default: 0
         Axis to perform the binary operation along.
-    func : callable(pandas.DataFrame, pandas.DataFrame) -> pandas.DataFrame, optional
+    func : callable(pandas.DataFrame, pandas.DataFrame or scalar) -> pandas.DataFrame, optional
         If specified, will use this function to perform the "try_sample" method
         (see ``Binary.register()`` docs for more details).
 
@@ -77,6 +84,18 @@ def maybe_compute_dtypes_common_cast(
             return None
 
     dtypes_first = first.dtypes.to_dict()
+    if (
+        func is not None
+        and isinstance(second, pandas.DateOffset)
+        and all(is_datetime64_any_dtype(dtype) for dtype in dtypes_first.values())
+    ):
+        # An object-typed sample loses the offset's semantics, including its precision.
+        sample = pandas.DataFrame(columns=first.columns).astype(dtypes_first)
+        try:
+            return func(sample, second).dtypes
+        except TypeError:
+            return None
+
     if isinstance(second, type(first)):
         dtypes_second = second.dtypes.to_dict()
         columns_first = set(first.columns)
