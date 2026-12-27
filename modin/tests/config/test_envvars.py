@@ -40,8 +40,6 @@ from modin.tests.pandas.utils import switch_execution
 #     initialize the engine.
 #   - In CI, we only run these tests with Ray execution, in the
 #     `test-internal` job.
-#   - test_wrong_values() permanently messes up some config variables. For more
-#     details see https://github.com/modin-project/modin/issues/7454
 ################# WARNING ######################
 
 UNIDIST_SKIP_REASON = (
@@ -800,7 +798,42 @@ class TestBackend:
 )
 def test_wrong_values(config_name):
     config: cfg.EnvironmentVariable = getattr(cfg, config_name)
+    original = config.get()
     new_value = -1
     with pytest.raises(ValueError):
         with cfg.context(**{config_name: new_value}):
             _ = config.get()
+    assert config.get() == original
+
+
+@pytest.mark.parametrize("config", [cfg.CpuCount, cfg.NPartitions])
+@pytest.mark.parametrize("invalid", [-1, 0, "0"])
+def test_invalid_count_preserves_state(config, invalid, monkeypatch):
+    callback = Mock()
+    monkeypatch.setattr(config, "_value", 4)
+    monkeypatch.setattr(config, "_value_source", ValueSource.DEFAULT)
+    monkeypatch.setattr(config, "_subs", [callback])
+
+    with pytest.raises(ValueError, match="should be > 0"):
+        config.put(invalid)
+
+    assert config.get() == 4
+    assert config.get_value_source() == ValueSource.DEFAULT
+    callback.assert_not_called()
+
+    config.put("3")
+    assert config.get() == 3
+    callback.assert_called_once_with(config)
+
+
+@pytest.mark.parametrize("config", [cfg.CpuCount, cfg.NPartitions])
+def test_invalid_count_from_environment_is_not_cached(config, monkeypatch):
+    monkeypatch.setattr(config, "_value", _UNSET)
+    monkeypatch.setattr(config, "_value_source", None)
+    monkeypatch.setenv(config.varname, "0")
+    with pytest.raises(ValueError, match="should be > 0"):
+        config.get()
+
+    monkeypatch.setenv(config.varname, "3")
+    assert config.get() == 3
+    assert config.get_value_source() == ValueSource.GOT_FROM_CFG_SOURCE
