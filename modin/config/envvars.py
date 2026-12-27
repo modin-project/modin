@@ -764,7 +764,25 @@ class RayTaskCustomResources(EnvironmentVariable, type=dict):
     default = None
 
 
-class CpuCount(EnvironmentVariable, type=int):
+class _PositiveCount(EnvironmentVariable, type=int, abstract=True):
+    """Base class for counts that must be strictly positive."""
+
+    @classmethod
+    @doc(Parameter.normalize.__doc__)
+    def normalize(cls, value: Any) -> int:
+        value = super().normalize(value)
+        if value <= 0:
+            raise ValueError(f"`{cls.__name__}` should be > 0; current value: {value}")
+        return value
+
+    @classmethod
+    @doc(EnvironmentVariable._get_value_from_config.__doc__)
+    def _get_value_from_config(cls) -> Any:
+        value = super()._get_value_from_config()
+        return value if value is _UNSET else cls.normalize(value)
+
+
+class CpuCount(_PositiveCount, type=int):
     """How many CPU cores to use during initialization of the Modin engine."""
 
     varname = "MODIN_CPUS"
@@ -800,20 +818,6 @@ class CpuCount(EnvironmentVariable, type=int):
 
         return multiprocessing.cpu_count()
 
-    @classmethod
-    def get(cls) -> int:
-        """
-        Get ``CpuCount`` with extra checks.
-
-        Returns
-        -------
-        int
-        """
-        cpu_count = super().get()
-        if cpu_count <= 0:
-            raise ValueError(f"`CpuCount` should be > 0; current value: {cpu_count}")
-        return cpu_count
-
 
 class GpuCount(EnvironmentVariable, type=int):
     """How may GPU devices to utilize across the whole distribution."""
@@ -834,7 +838,7 @@ class Memory(EnvironmentVariable, type=int):
     varname = "MODIN_MEMORY"
 
 
-class NPartitions(EnvironmentVariable, type=int):
+class NPartitions(_PositiveCount, type=int):
     """How many partitions to use for a Modin DataFrame (along each axis)."""
 
     varname = "MODIN_NPARTITIONS"
@@ -867,20 +871,6 @@ class NPartitions(EnvironmentVariable, type=int):
         int
         """
         return CpuCount.get()
-
-    @classmethod
-    def get(cls) -> int:
-        """
-        Get ``NPartitions`` with extra checks.
-
-        Returns
-        -------
-        int
-        """
-        nparts = super().get()
-        if nparts <= 0:
-            raise ValueError(f"`NPartitions` should be > 0; current value: {nparts}")
-        return nparts
 
 
 class TestDatasetSize(EnvironmentVariable, type=str):
