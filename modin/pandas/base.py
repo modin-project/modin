@@ -1269,10 +1269,15 @@ class BasePandasDataset(QueryCompilerCaster, ClassLogger):
         self._validate_dtypes(numeric_only=True)
         inplace = validate_bool_kwarg(inplace, "inplace")
         axis = numpy_compat.function.validate_clip_with_axis(axis, (), kwargs)
-        # any np.nan bounds are treated as None
-        if lower is not None and np.any(np.isnan(lower)):
+        if axis is None:
+            # pandas aligns list-like bounds with the index for a Series and
+            # with the columns for a DataFrame when no axis is given.
+            axis = 0 if self.ndim == 1 else 1
+        # A scalar np.nan bound is treated as None. A NaN inside a list-like
+        # bound only disables clipping at that position, as in pandas.
+        if lower is not None and not is_list_like(lower) and np.isnan(lower):
             lower = None
-        if upper is not None and np.any(np.isnan(upper)):
+        if upper is not None and not is_list_like(upper) and np.isnan(upper):
             upper = None
         if is_list_like(lower) or is_list_like(upper):
             lower = self._validate_other(lower, axis)

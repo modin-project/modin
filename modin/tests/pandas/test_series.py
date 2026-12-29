@@ -1359,6 +1359,20 @@ def test_clip_sequence(request, data, bound_type):
         df_equals(modin_result, pandas_result)
 
 
+def test_clip_list_like_bound_default_axis():
+    # GH#7711: list-like bounds without an explicit axis align with the
+    # Series index, and a NaN inside the bound only disables that position.
+    data = [1.25, 2.5, 3.75, -0.5, None]
+    df_equals(
+        pd.Series(data).clip(lower=[0, 1, 2, 3, 4]),
+        pandas.Series(data).clip(lower=[0, 1, 2, 3, 4]),
+    )
+    df_equals(
+        pd.Series([1.0, 2.0]).clip(lower=[5, np.nan]),
+        pandas.Series([1.0, 2.0]).clip(lower=[5, np.nan]),
+    )
+
+
 @pytest.mark.parametrize("data", test_data_values, ids=test_data_keys)
 def test_combine(data):
     modin_series, _ = create_test_series(data)  # noqa: F841
